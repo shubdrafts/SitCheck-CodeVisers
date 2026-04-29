@@ -51,7 +51,7 @@ List<Review> _buildReviews(String prefix) {
 
 final mockRestaurants = <Restaurant>[
   Restaurant(
-    id: 'village-restaurant',
+    id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', // valid uuid
     ownerId: 'owner-1',
     name: 'Village Restaurant',
     cuisine: 'Coastal & South Indian',
@@ -75,7 +75,7 @@ final mockRestaurants = <Restaurant>[
     reviews: _buildReviews('village'),
   ),
   Restaurant(
-    id: 'naadu-restaurant',
+    id: 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12', // valid uuid
     ownerId: 'owner-2',
     name: 'Naadu Restaurant',
     cuisine: 'Udupi & Millet Kitchen',
@@ -100,7 +100,7 @@ final mockRestaurants = <Restaurant>[
     reviews: _buildReviews('naadu'),
   ),
   Restaurant(
-    id: 'hotel-sai-palace',
+    id: 'c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a13', // valid uuid
     ownerId: 'owner-3',
     name: 'Hotel Sai Palace',
     cuisine: 'Multi-cuisine Family Dining',

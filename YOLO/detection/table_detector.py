@@ -1,3 +1,4 @@
+
 import os
 import cv2
 import time
@@ -26,7 +27,7 @@ except Exception as e:
 # Configuration
 # Path to the video file
 VIDEO_PATH = os.path.join(os.path.dirname(__file__), '..', 'my_model', 'Test.mp4')
-# Path to the trained model
+# Path to the trained model (using the original model that works with Test.mp4)
 MODEL_PATH = os.path.join(os.path.dirname(__file__), '..', 'my_model', 'train', 'weights', 'best.pt')
 
 TOTAL_TABLES = 3 
@@ -74,11 +75,12 @@ def process_video():
         
         for result in results:
             boxes = result.boxes
+            print(f"Detected {len(boxes)} objects in this frame.")
             for box in boxes:
                 # Check if table is occupied (based on your model classes)
                 class_id = int(box.cls[0])
-                # Adjust this logic based on your actual model classes
-                # Assuming 1 is occupied based on previous code context, but verify if needed.
+                print(f"Detected class_id: {class_id}")
+                # The old model defines 1 as 'occupied'
                 if class_id == 1:  
                     occupied_count += 1
         

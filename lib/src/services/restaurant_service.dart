@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -159,6 +160,43 @@ class RestaurantService {
 
   // Helper methods for JSON conversion
   Restaurant _restaurantFromJson(Map<String, dynamic> json) {
+    List<TableSlot> parseTables(dynamic tablesJson) {
+      if (tablesJson == null) return [];
+      if (tablesJson is String) {
+        try {
+          final decoded = jsonDecode(tablesJson) as List;
+          return decoded
+              .map((t) => _tableFromJson(t as Map<String, dynamic>))
+              .toList();
+        } catch (e) {
+          debugPrint('Error parsing tables JSON: $e');
+          return [];
+        }
+      }
+      if (tablesJson is List) {
+        return tablesJson
+            .map((t) => _tableFromJson(t as Map<String, dynamic>))
+            .toList();
+      }
+      return [];
+    }
+
+    List<String> parseStringList(dynamic listJson) {
+      if (listJson == null) return [];
+      if (listJson is String) {
+        try {
+          return (jsonDecode(listJson) as List).cast<String>();
+        } catch (e) {
+          debugPrint('Error parsing string list JSON: $e');
+          return [];
+        }
+      }
+      if (listJson is List) {
+        return listJson.cast<String>();
+      }
+      return [];
+    }
+
     return Restaurant(
       id: json['id'] as String,
       ownerId: json['owner_id'] as String,
@@ -172,12 +210,9 @@ class RestaurantService {
         longitude: (json['location_lng'] as num?)?.toDouble() ?? 0.0,
       ),
       bannerImage: json['banner_image'] as String? ?? '',
-      menuImages: (json['menu_images'] as List?)?.cast<String>() ?? [],
-      specialties: (json['specialties'] as List?)?.cast<String>() ?? [],
-      tables: (json['tables'] as List?)
-              ?.map((t) => _tableFromJson(t as Map<String, dynamic>))
-              .toList() ??
-          [],
+      menuImages: parseStringList(json['menu_images']),
+      specialties: parseStringList(json['specialties']),
+      tables: parseTables(json['tables']),
       occupancyStatus: OccupancyStatus.values.firstWhere(
         (e) => e.name == (json['occupancy_status'] as String? ?? 'empty'),
         orElse: () => OccupancyStatus.empty,

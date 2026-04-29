@@ -1,0 +1,8 @@
+path: D:/sitcheck_yolo_dataset
+
+train: images/train
+val: images/val
+
+names:
+  1: unoccupied
+  0: occupied

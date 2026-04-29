@@ -9,6 +9,9 @@
 .history
 .svn/
 .swiftpm/
+Thumbs.db
+ehthumbs.db
+Desktop.ini
 
 # IntelliJ related
 *.iml
@@ -30,6 +33,41 @@
 /build/
 /coverage/
 
+# Node.js related
+node_modules/
+**/node_modules/
+npm-debug.log
+yarn-error.log
+package-lock.json # Optional: Some teams commit this, others don't. Keeping it is usually recommended, but if you want to ignore it, uncomment.
+# yarn.lock
+
+# Python related
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Large Media & Models (YOLO/CV)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.zip
+*.tar.gz
+*.pt
+*.pth
+*.onnx
+*.tflite
+# If you specifically want to track the best.pt model, you can force add it with:
+# !YOLO/my_model/train/weights/best.pt
+
 # Android related
 **/android/.gradle
 **/android/captures/
@@ -45,7 +83,6 @@
 
 # Editor/IDE related
 .cursor/
-
 
 # iOS/macOS related
 **/ios/Flutter/.last_build_id
@@ -89,3 +126,19 @@ GoogleService-Info.plist
 *.pem
 *.crt
 *.key
+
+# YOLO & AI Training Datasets
+New YOLO/runs/
+New YOLO/images/
+New YOLO/labels/
+YOLO/candytrain/
+YOLO/my_model/train/
+YOLO/my_model/*.jpg
+YOLO/my_model/*.png
+
+# Local Scripts & Batches
+run_demo.bat
+start_services.bat
+
+# SQL Dumps (Uncomment to ignore local database setup files)
+# *.sql

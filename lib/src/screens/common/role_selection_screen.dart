@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../models/user_role.dart';
 import '../auth/auth_decision_screen.dart';
+import '../../features/demo/demo_screen.dart';
 
 class RoleSelectionScreen extends StatelessWidget {
   const RoleSelectionScreen({super.key});
@@ -49,6 +50,19 @@ class RoleSelectionScreen extends StatelessWidget {
                       subtitle: 'Manage occupancy, menus, and bookings in real time.',
                       icon: Icons.storefront,
                       onTap: () => _handleRoleTap(context, UserRole.owner),
+                    ),
+                    const SizedBox(height: 20),
+                    RoleCard(
+                      title: 'Demo Mode',
+                      subtitle: 'View live occupancy from the test video.',
+                      icon: Icons.smart_display,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const DemoScreen(),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

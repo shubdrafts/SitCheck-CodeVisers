@@ -94,8 +94,8 @@ def process_stream():
             boxes = result.boxes
             for box in boxes:
                 class_id = int(box.cls[0])
-                # Assuming 1 is occupied. Adjust if your new model has different classes.
-                if class_id == 1:  
+                # The new model defines 0 as 'occupied' and 1 as 'unoccupied'
+                if class_id == 0:  
                     occupied_count += 1
         
         # Ensure we don't exceed total tables
