@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
+// NOTE: no 'dart:io' import here on purpose - it breaks the Flutter web
+// build. Platform detection uses defaultTargetPlatform from foundation.dart
+// instead, which compiles on every platform including web.
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -21,10 +23,13 @@ class LocalDatabase {
 
   bool get _supportsLocalDatabase {
     if (kIsWeb) return false;
-    try {
-      return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
-    } catch (_) {
-      return false;
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+      case TargetPlatform.iOS:
+      case TargetPlatform.macOS:
+        return true;
+      default:
+        return false;
     }
   }
 

@@ -1,0 +1,46 @@
+# =====================================================================
+#  SitCheck - ALL KEYS GO HERE.  This is the only file you edit.
+# =====================================================================
+#
+#  After changing anything below, run:
+#
+#      python tool/apply_keys.py
+#
+#  That stamps these values into the six places the build actually reads
+#  them from (Dart config, Android XML, iOS plist, web HTML, Spring Boot
+#  YAML). You never edit those files by hand.
+#
+#  Copy this file to keys.properties (which is gitignored) and fill it
+#  in. Never put real keys in THIS file - it is tracked by git.
+# ---------------------------------------------------------------------
+
+
+# --- Supabase --------------------------------------------------------
+#  Dashboard -> Project Settings -> API
+#
+#  ANON key ships inside the app and is meant to be public; it is only as
+#  safe as your RLS policies. SERVICE ROLE bypasses RLS entirely - it goes
+#  to the backend only, never into lib/.
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_ANON_KEY=PASTE_YOUR_SUPABASE_ANON_KEY_HERE
+SUPABASE_SERVICE_ROLE_KEY=PASTE_YOUR_SERVICE_ROLE_KEY_HERE
+
+
+# --- Google Maps -----------------------------------------------------
+#  One key used for Android, iOS and web. Enable BOTH "Maps SDK for
+#  Android" and "Maps JavaScript API" (the latter is what Chrome uses).
+# Optional split keys. A Google key takes only ONE application
+# restriction type, so one key cannot be both Android-restricted and
+# usable for server-side Routes calls. Leave blank to fall back to
+# GOOGLE_MAPS_API_KEY.
+GOOGLE_MAPS_ANDROID_KEY=
+GOOGLE_MAPS_SERVER_KEY=
+
+GOOGLE_MAPS_API_KEY=PASTE_YOUR_GOOGLE_MAPS_API_KEY_HERE
+
+
+# --- Razorpay --------------------------------------------------------
+#  KEY ID ONLY. The key secret must never appear in this project - it is
+#  not needed for the demo checkout flow, and anything in this repo can be
+#  extracted from an installed APK.
+RAZORPAY_KEY_ID=PASTE_YOUR_RAZORPAY_TEST_KEY_ID_HERE

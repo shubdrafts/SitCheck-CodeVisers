@@ -29,8 +29,12 @@ class AdaptiveNetworkImage extends StatelessWidget {
         if (progress == null) return widget;
         return _Placeholder(height: height, width: width, showSpinner: true);
       },
-      errorBuilder: (_, __, ___) =>
-          _Placeholder(height: height, width: width, showSpinner: false),
+      errorBuilder: (_, error, __) {
+        // Log it: a failed upload and a broken URL both rendered as the
+        // same silent grey box, which made image problems undebuggable.
+        debugPrint('AdaptiveNetworkImage: failed to load "$imageUrl" - $error');
+        return _Placeholder(height: height, width: width, showSpinner: false);
+      },
     );
 
     if (borderRadius != null) {

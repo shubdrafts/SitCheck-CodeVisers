@@ -25,7 +25,10 @@ class NetworkCoverImage extends StatelessWidget {
         if (progress == null) return child;
         return _Placeholder(fit: fit);
       },
-      errorBuilder: (context, error, stackTrace) => _Placeholder(fit: fit),
+      errorBuilder: (context, error, stackTrace) {
+        debugPrint('NetworkCoverImage: failed to load "$imageUrl" - $error');
+        return _Placeholder(fit: fit);
+      },
     );
 
     if (borderRadius != null) {

@@ -1,0 +1,34 @@
+# Supabase credentials for the occupancy service.
+#
+# Copy this file to "application-local.yml" (same folder, next to pom.xml)
+# and fill in your new Supabase project's values. That file is gitignored
+# and loaded automatically at startup - it's the Java equivalent of the
+# old backend/.env.
+#
+# Environment variables (SUPABASE_URL / SUPABASE_KEY) also work and take
+# priority over this file. You don't need both.
+#
+# ---------------------------------------------------------------------
+#  WHICH KEY GOES HERE:  the SERVICE ROLE key, not the anon key.
+# ---------------------------------------------------------------------
+#  Supabase Dashboard -> Project Settings -> API -> Project API keys
+#  -> "service_role"  (click Reveal)
+#
+#  Why: 01_setup.sql deliberately gives table_occupancy NO insert policy,
+#  so the public anon key cannot write occupancy readings. That closes a
+#  real hole - the anon key ships inside the installed Android app and
+#  can be extracted from it, and the old setup let anyone holding it
+#  inject fake occupancy for any venue. The service role key bypasses RLS
+#  by design, so the backend can write while the public cannot.
+#
+#  BECAUSE it bypasses RLS, this key is a full-access database
+#  credential. Keep it on the server only:
+#    - never put it in lib/src/config/supabase_config.dart
+#    - never put it in the Python detector
+#    - never commit application-local.yml
+#  If it ever leaks, rotate it from the same dashboard page.
+# ---------------------------------------------------------------------
+
+supabase:
+  url: https://your-project-ref.supabase.co
+  key: your-supabase-SERVICE-ROLE-key

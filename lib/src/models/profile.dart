@@ -22,7 +22,10 @@ class Profile {
   factory Profile.fromJson(Map<String, dynamic> json) {
     return Profile(
       id: json['id'] as String,
-      email: json['email'] as String,
+      // email and name are nullable in the profiles table (the sign-up
+      // trigger can insert a row before either is known), so neither can
+      // be an unconditional cast - that threw a TypeError on load.
+      email: json['email'] as String? ?? '',
       name: json['name'] as String? ?? '',
       role: (json['role'] as String?) == 'owner' ? UserRole.owner : UserRole.user,
       bio: json['bio'] as String?,

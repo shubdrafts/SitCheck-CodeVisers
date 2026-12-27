@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
-import '../data/mock_restaurants.dart';
 import '../models/geo_point.dart';
-import '../models/occupancy_status.dart';
 import '../models/restaurant.dart';
 import '../models/review.dart';
 import '../models/table_slot.dart';
@@ -21,6 +19,18 @@ class RestaurantController extends ChangeNotifier {
   bool _isLoading = true;
 
   StreamSubscription<List<Restaurant>>? _subscription;
+  Timer? _pollTimer;
+
+  /// How often to re-read restaurants as a backstop.
+  ///
+  /// The primary path is Supabase Realtime, but that only broadcasts for
+  /// tables in the supabase_realtime publication - easy to miss when setting
+  /// up a fresh project, and the symptom (live occupancy silently not
+  /// updating) is exactly the thing you don't want to discover mid-demo.
+  /// One lightweight query on the detector's own 2s cadence makes the camera
+  /// feed visible either way, and keeps the app in step with the numbers
+  /// printed in the detector console.
+  static const _pollInterval = Duration(seconds: 2);
 
   List<Restaurant> get restaurants => List.unmodifiable(_restaurants);
   bool get isLoading => _isLoading;
@@ -28,36 +38,71 @@ class RestaurantController extends ChangeNotifier {
   @override
   void dispose() {
     _subscription?.cancel();
+    _pollTimer?.cancel();
     super.dispose();
+  }
+
+  /// Re-reads restaurants and merges bookings + ratings, without touching the
+  /// realtime subscription.
+  Future<void> _poll() async {
+    try {
+      final fetched = await _service.fetchRestaurants();
+      if (fetched.isEmpty) return;
+      await _applyFetched(fetched);
+    } catch (e) {
+      debugPrint('RestaurantController: poll failed: $e');
+    }
+  }
+
+  Future<void> _applyFetched(List<Restaurant> fetched) async {
+    final ratings = await _service.fetchRatings();
+    final merged = <Restaurant>[];
+    for (final restaurant in fetched) {
+      final withBookings = await _mergeBookingsIntoRestaurant(restaurant);
+      final stats = ratings[restaurant.id];
+      // List/stream rows never carry reviews, so keep the ones already loaded
+      // by refreshRestaurant() - otherwise every poll would blank them.
+      final withReviews = withBookings.copyWith(
+        reviews: getByIdOrNull(restaurant.id)?.reviews,
+      );
+      merged.add(stats == null
+          ? withReviews
+          : withReviews.copyWith(rating: stats.rating, reviewCount: stats.count));
+    }
+    _restaurants
+      ..clear()
+      ..addAll(merged);
+    _isLoading = false;
+    notifyListeners();
   }
 
   Future<void> _loadRestaurants() async {
     _isLoading = true;
     notifyListeners();
 
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
+
     _subscription?.cancel();
     _subscription = _service.getRestaurantsStream().listen(
       (fetched) async {
-        if (fetched.isEmpty && _restaurants.isEmpty) {
-          for (final restaurant in mockRestaurants) {
-            await _service.createRestaurant(restaurant);
-          }
-        } else {
-          _restaurants.clear();
-          // Fetch active bookings for each restaurant and merge
-          for (final restaurant in fetched) {
-            final withBookings = await _mergeBookingsIntoRestaurant(restaurant);
-            _restaurants.add(withBookings);
-          }
+        // NOTE: this used to try to auto-seed mockRestaurants whenever the
+        // table came back empty. That could never succeed - the mock rows
+        // carry owner_ids like 'owner-1', which are neither valid uuids nor
+        // real auth.users - and because the branch never cleared _isLoading
+        // an empty restaurants table left both shells spinning forever.
+        // An empty list is now just an empty list: OwnerShell shows the
+        // setup screen, and the diner feed shows its empty state.
+        try {
+          await _applyFetched(fetched);
+        } catch (e) {
+          debugPrint('RestaurantController: Failed to merge bookings: $e');
           _isLoading = false;
           notifyListeners();
         }
       },
       onError: (e) {
         debugPrint('RestaurantController: Stream error: $e');
-        if (_restaurants.isEmpty) {
-          _restaurants.addAll(mockRestaurants);
-        }
         _isLoading = false;
         notifyListeners();
       },
@@ -72,6 +117,8 @@ class RestaurantController extends ChangeNotifier {
       if (activeBookings.isEmpty) return restaurant;
 
       final updatedTables = restaurant.tables.map((table) {
+        if (table.isDemoLive) return table;
+
         // Find if there's an active booking for this table
         final booking = activeBookings.firstWhere(
           (b) => b.tableLabel == table.id || b.tableLabel == table.label,
@@ -131,30 +178,39 @@ class RestaurantController extends ChangeNotifier {
     }
   }
 
-  Restaurant getById(String id) {
-    try {
-      return _restaurants.firstWhere((restaurant) => restaurant.id == id);
-    } catch (e) {
-      if (_restaurants.isNotEmpty) return _restaurants.first;
-      throw StateError('No restaurants available');
+  // Both lookups used to fall back to _restaurants.first on a miss. That
+  // silently handed the caller SOMEBODY ELSE'S restaurant - which is how an
+  // owner with no venue ended up editing another owner's row, and why banner
+  // uploads then failed: the storage path was built from a restaurant id the
+  // uploader doesn't own, so the RLS check rejected it.
+  Restaurant? getByIdOrNull(String id) {
+    for (final restaurant in _restaurants) {
+      if (restaurant.id == id) return restaurant;
     }
+    return null;
+  }
+
+  Restaurant getById(String id) {
+    final match = getByIdOrNull(id);
+    if (match == null) {
+      throw StateError('No restaurant with id "$id"');
+    }
+    return match;
   }
 
   Restaurant getByOwnerId(String ownerId) {
-    try {
-      return _restaurants.firstWhere((restaurant) => restaurant.ownerId == ownerId);
-    } catch (e) {
-      if (_restaurants.isNotEmpty) return _restaurants.first;
-      throw StateError('No restaurants available');
+    final match = getByOwnerIdOrNull(ownerId);
+    if (match == null) {
+      throw StateError('No restaurant owned by "$ownerId"');
     }
+    return match;
   }
 
   Restaurant? getByOwnerIdOrNull(String ownerId) {
-    try {
-      return _restaurants.firstWhere((restaurant) => restaurant.ownerId == ownerId);
-    } catch (e) {
-      return null;
+    for (final restaurant in _restaurants) {
+      if (restaurant.ownerId == ownerId) return restaurant;
     }
+    return null;
   }
 
   Future<void> updateTables(String restaurantId, List<TableSlot> tables) async {
@@ -268,53 +324,57 @@ class RestaurantController extends ChangeNotifier {
     }
   }
 
-  void updateTableStatus(
+  Future<void> updateTableStatus(
     String restaurantId,
     String tableId,
     TableStatus newStatus,
   ) {
-    final restaurant = getById(restaurantId);
-    final updatedTables = restaurant.tables
-        .map(
-          (table) => table.id == tableId
-              ? table.copyWith(
-                  status: newStatus,
-                  lastUpdated: DateTime.now(),
-                )
-              : table,
-        )
-        .toList();
-    updateTables(restaurantId, updatedTables);
+    return _updateSingleTable(
+      restaurantId,
+      tableId,
+      (table) => table.copyWith(
+        status: newStatus,
+        lastUpdated: DateTime.now(),
+        // The owner has the last word: a change made while the demo video
+        // plays is what stays once it stops.
+        beforeDemo: table.isDemoLive ? newStatus : null,
+      ),
+    );
   }
 
-  void updateTableMetadata(
+  /// Changes one table and leaves the others exactly as the server has them.
+  ///
+  /// The in-memory tables have booking statuses merged on top, so writing that
+  /// whole list back would store "reserved" on tables nobody touched.
+  Future<void> _updateSingleTable(
+    String restaurantId,
+    String tableId,
+    TableSlot Function(TableSlot table) change,
+  ) async {
+    List<TableSlot> apply(List<TableSlot> tables) =>
+        tables.map((t) => t.id == tableId ? change(t) : t).toList();
+
+    _updateRestaurant(restaurantId, (r) => r.copyWith(tables: apply(r.tables)));
+    try {
+      final fresh = await _service.fetchRestaurantById(restaurantId);
+      if (fresh == null) throw Exception('Restaurant not found');
+      await _service.updateRestaurantTables(restaurantId, apply(fresh.tables));
+    } finally {
+      await refreshRestaurant(restaurantId);
+    }
+  }
+
+  Future<void> updateTableMetadata(
     String restaurantId, {
     required String tableId,
     String? label,
     int? seats,
   }) {
-    final restaurant = getById(restaurantId);
-    final updatedTables = restaurant.tables
-        .map(
-          (table) => table.id == tableId
-              ? table.copyWith(
-                  label: label,
-                  seats: seats,
-                )
-              : table,
-        )
-        .toList();
-    updateTables(restaurantId, updatedTables);
-  }
-
-  OccupancyStatus _deriveStatus(List<TableSlot> tables) {
-    if (tables.isEmpty) return OccupancyStatus.empty;
-    final occupied =
-        tables.where((table) => table.status == TableStatus.occupied).length;
-    final ratio = occupied / tables.length;
-    if (ratio < 0.3) return OccupancyStatus.empty;
-    if (ratio < 0.7) return OccupancyStatus.partial;
-    return OccupancyStatus.full;
+    return _updateSingleTable(
+      restaurantId,
+      tableId,
+      (table) => table.copyWith(label: label, seats: seats),
+    );
   }
 
   void _updateRestaurant(

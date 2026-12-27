@@ -51,6 +51,14 @@ class Restaurant {
   int get occupiedTables =>
       tables.where((table) => table.status == TableStatus.occupied).length;
 
+  /// Display label for a booking's table reference, which may be an id ('t4').
+  String labelFor(String tableRef) {
+    for (final table in tables) {
+      if (table.id == tableRef) return table.label;
+    }
+    return tableRef;
+  }
+
   Restaurant copyWith({
     String? ownerId,
     String? name,

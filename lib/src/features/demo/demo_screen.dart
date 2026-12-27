@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../theme/app_theme.dart';
@@ -19,14 +17,23 @@ class _DemoScreenState extends State<DemoScreen> {
   bool _isLoading = true;
   String? _error;
 
-  // Use 10.0.2.2 for Android emulator, localhost for others
-  String get _baseUrl {
-    if (!kIsWeb && Platform.isAndroid) {
-       return 'http://10.0.2.2:3000';
-       //return 'http://192.168.137.117';
-    }
-    return 'http://localhost:3000';
-  }
+  // Backend base URL.
+  //
+  // 10.0.2.2 only resolves inside the Android EMULATOR (it's a special
+  // alias to the host machine) - it does NOT work on a real phone.
+  //
+  // On a physical device connected over USB, run this once per debug
+  // session on your PC:
+  //   adb reverse tcp:3000 tcp:3000
+  // That forwards the phone's own localhost:3000 to the Spring Boot
+  // service running on your PC, so 'localhost' below just works - no
+  // Wi-Fi, firewall rules, or IP address hunting required.
+  //
+  // If you'd rather connect over Wi-Fi instead of USB, replace this with
+  // 'http://<your-pc-lan-ip>:3000' (find the IP with `ipconfig`) and make
+  // sure the phone and PC are on the same network and port 3000 is allowed
+  // through Windows Firewall.
+  String get _baseUrl => 'http://localhost:3000';
 
   @override
   void initState() {

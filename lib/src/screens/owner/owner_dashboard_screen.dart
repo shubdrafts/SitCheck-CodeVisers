@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -8,12 +10,13 @@ import '../../models/restaurant.dart';
 import '../../models/table_slot.dart';
 import '../../models/user_role.dart';
 import '../../services/booking_service.dart';
-import '../../services/owner/owner_service.dart';
 import '../auth/auth_decision_screen.dart';
 import 'booking_history_screen.dart';
 import 'widgets/booking_list.dart';
 import 'widgets/occupancy_cards.dart';
 import 'widgets/table_overview.dart';
+
+import 'widgets/no_restaurant_placeholder.dart';
 
 class OwnerDashboardScreen extends StatefulWidget {
   const OwnerDashboardScreen({super.key});
@@ -23,10 +26,10 @@ class OwnerDashboardScreen extends StatefulWidget {
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
-  final OwnerService _service = OwnerService();
   final BookingService _bookingService = BookingService();
   List<OwnerBooking> _bookings = const [];
   bool _isRefreshing = false;
+  Timer? _bookingsTimer;
 
   @override
   void initState() {
@@ -34,10 +37,20 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadBookings();
     });
+    // Tables update live, so new bookings should appear without a tap too.
+    _bookingsTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) => _loadBookings());
+  }
+
+  @override
+  void dispose() {
+    _bookingsTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadBookings() async {
     final restaurant = _currentRestaurant();
+    if (restaurant == null) return;
     try {
       final bookings = await _bookingService.fetchUpcomingBookings(restaurant.id);
       if (!mounted) return;
@@ -45,11 +58,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         _bookings = bookings;
       });
     } catch (e) {
-      // Fallback to mock service
+      debugPrint('OwnerDashboard: Failed to load bookings: $e');
       if (!mounted) return;
-      setState(() {
-        _bookings = _service.fetchUpcomingBookings(restaurant);
-      });
+      setState(() => _bookings = const []);
     }
   }
 
@@ -63,49 +74,33 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     }
   }
 
-  void _handleTableChange(List<TableSlot> updated) async {
+  Future<void> _handleTableChange(TableSlot table, TableStatus next) async {
     final restaurant = _currentRestaurant();
+    if (restaurant == null) return;
     final controller = context.read<RestaurantController>();
-    
-    // Find which table changed
-    final oldTables = restaurant.tables;
-    TableSlot? changedTable;
-    for (int i = 0; i < updated.length; i++) {
-      if (updated[i].status != oldTables[i].status) {
-        changedTable = updated[i];
+
+    // Only the tapped table matters here. Same rule as RestaurantController:
+    // any active booking today holds the table.
+    final now = DateTime.now();
+    OwnerBooking? activeBooking;
+    for (final b in _bookings) {
+      final isActive = b.status == BookingStatus.confirmed ||
+          b.status == BookingStatus.checkedIn;
+      final isThisTable = b.tableLabel == table.label || b.tableLabel == table.id;
+      if (isActive && isThisTable && DateUtils.isSameDay(b.time, now)) {
+        activeBooking = b;
         break;
       }
     }
 
-    if (changedTable != null) {
-      // Check if there is an active booking for this table
-      final now = DateTime.now();
-      final activeBooking = _bookings.firstWhere(
-        (b) {
-          if (b.status != BookingStatus.confirmed && b.status != BookingStatus.checkedIn) return false;
-          if (b.tableLabel != changedTable!.label && b.tableLabel != changedTable.id) return false;
-          final diff = b.time.difference(now).inMinutes;
-          return diff >= -120 && diff <= 120;
-        },
-        orElse: () => OwnerBooking(
-          id: '',
-          guestName: '',
-          partySize: 0,
-          tableLabel: '',
-          time: DateTime.now(),
-          status: BookingStatus.pending,
-        ),
-      );
-
-      if (activeBooking.id.isNotEmpty) {
-        // If owner tries to make it available/reserved but it's occupied by booking
-        // We need to resolve the booking first
+    try {
+      if (activeBooking != null) {
         final shouldResolve = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Active Booking'),
             content: Text(
-              'Table ${changedTable!.label} has an active booking for ${activeBooking.guestName}. '
+              'Table ${table.label} has an active booking for ${activeBooking!.guestName}. '
               'Do you want to complete this booking to free up the table?',
             ),
             actions: [
@@ -121,26 +116,37 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           ),
         );
 
-        if (shouldResolve == true) {
-          await _bookingService.updateBookingStatus(activeBooking.id, BookingStatus.completed);
-          await _loadBookings();
-          // Proceed with update
-          controller.updateTables(restaurant.id, updated);
-        } else {
+        if (shouldResolve != true) {
           // Revert change locally (UI will rebuild with old state)
-          setState(() {});
+          if (mounted) setState(() {});
+          return;
         }
+
+        await _bookingService.updateBookingStatus(
+            activeBooking.id, BookingStatus.completed);
+        await _loadBookings();
+        await controller.updateTableStatus(
+            restaurant.id, table.id, TableStatus.available);
         return;
       }
-    }
 
-    controller.updateTables(restaurant.id, updated);
+      await controller.updateTableStatus(restaurant.id, table.id, next);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update table: $e')),
+      );
+    }
   }
 
-  Restaurant _currentRestaurant() {
-    final session = context.read<SessionController>().state;
-    final ownerId = session.profile?.id ?? 'owner-1';
-    return context.read<RestaurantController>().getByOwnerId(ownerId);
+  /// The signed-in owner's restaurant, or null if there isn't one yet.
+  /// Previously this fell back to the id 'owner-1', which resolved to some
+  /// other owner's restaurant and made every write silently target it.
+  Restaurant? _currentRestaurant() {
+    final ownerId = context.read<SessionController>().state.profile?.id;
+    if (ownerId == null) return null;
+    return context.read<RestaurantController>().getByOwnerIdOrNull(ownerId);
   }
 
   Future<void> _quickUpdateOccupancy() async {
@@ -148,6 +154,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
     try {
       final restaurant = _currentRestaurant();
+      if (restaurant == null) return;
       final controller = context.read<RestaurantController>();
 
       // Refresh bookings
@@ -176,8 +183,11 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   Widget build(BuildContext context) {
     _ensureOwner(context);
     final session = context.watch<SessionController>().state;
-    final ownerId = session.profile?.id ?? 'owner-1';
-    final restaurant = context.watch<RestaurantController>().getByOwnerId(ownerId);
+    final ownerId = session.profile?.id;
+    final restaurant = ownerId == null
+        ? null
+        : context.watch<RestaurantController>().getByOwnerIdOrNull(ownerId);
+    if (restaurant == null) return const NoRestaurantPlaceholder();
 
     return Scaffold(
       appBar: AppBar(
@@ -204,28 +214,17 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           OccupancyCards(restaurant: restaurant),
           const SizedBox(height: 24),
           TableOverview(
-            tables: restaurant.tables.map((table) {
-              // Check for active bookings (confirmed and within +/- 2 hours)
-              final now = DateTime.now();
-              final hasActiveBooking = _bookings.any((b) {
-                if (b.status != BookingStatus.confirmed) return false;
-                if (b.tableLabel != table.label && b.tableLabel != table.id) return false;
-                
-                final diff = b.time.difference(now).inMinutes;
-                // Consider active if booking is within next 2 hours or started less than 2 hours ago
-                return diff >= -120 && diff <= 120;
-              });
-
-              if (hasActiveBooking) {
-                return table.copyWith(status: TableStatus.occupied);
-              }
-              return table;
-            }).toList(),
+            // Bookings are already merged in by RestaurantController, so this
+            // always agrees with the cards above. A fresh list each build lets
+            // a cancelled tap revert.
+            tables: List.of(restaurant.tables),
             onChanged: _handleTableChange,
           ),
           const SizedBox(height: 24),
           BookingList(
-            bookings: _bookings,
+            bookings: _bookings
+                .map((b) => b.copyWith(tableLabel: restaurant.labelFor(b.tableLabel)))
+                .toList(),
             onStatusChanged: (id, status) async {
               try {
                 await _bookingService.updateBookingStatus(id, status);
@@ -234,8 +233,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 if (status == BookingStatus.confirmed) {
                   final booking = _bookings.firstWhere((b) => b.id == id);
                   final restaurant = _currentRestaurant();
+                  if (restaurant == null) return;
                   final controller = context.read<RestaurantController>();
-                  
+
                   final updatedTables = restaurant.tables.map((table) {
                     if (table.id == booking.tableLabel || table.label == booking.tableLabel) {
                       return table.copyWith(

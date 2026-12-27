@@ -8,7 +8,8 @@
     <application
         android:label="sitcheck"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -50,5 +51,27 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+
+        <!--
+          Android 11+ (API 30) hides other installed apps unless they are
+          declared here. Razorpay's checkout builds its UPI list by querying
+          which apps can handle a upi:// intent - without this the query
+          comes back empty and the UPI option simply does not appear, even
+          when UPI is enabled on the Razorpay account.
+        -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="upi" android:host="pay"/>
+        </intent>
+
+        <!-- Named UPI apps, for the intent (app-to-app) flow. -->
+        <package android:name="com.google.android.apps.nbu.paisa.user"/>  <!-- Google Pay -->
+        <package android:name="com.phonepe.app"/>                        <!-- PhonePe -->
+        <package android:name="net.one97.paytm"/>                        <!-- Paytm -->
+        <package android:name="in.org.npci.upiapp"/>                     <!-- BHIM -->
+        <package android:name="in.amazon.mShop.android.shopping"/>       <!-- Amazon Pay -->
+        <package android:name="com.myairtelapp"/>                        <!-- Airtel Thanks -->
+        <package android:name="com.dreamplug.androidapp"/>               <!-- CRED -->
+        <package android:name="com.whatsapp"/>                           <!-- WhatsApp Pay -->
     </queries>
 </manifest>

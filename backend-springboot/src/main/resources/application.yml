@@ -1,0 +1,77 @@
+server:
+  port: ${PORT:3000}
+  shutdown: graceful
+  # Restaurant banner/menu uploads post raw JPEG bytes. Tomcat's default
+  # cap is well under a phone photo, and exceeding it surfaces as a
+  # confusing 400 rather than a size error.
+  max-http-request-header-size: 16KB
+  tomcat:
+    max-swallow-size: 12MB
+
+spring:
+  application:
+    name: sitcheck-occupancy-service
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+  codec:
+    max-in-memory-size: 10MB
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+  # Optionally load a gitignored application-local.yml sitting next to this
+  # file's project root (backend-springboot/application-local.yml) if one
+  # exists. This is the Java equivalent of the old backend/.env file - copy
+  # application-local.yml.example to application-local.yml and paste your
+  # new Supabase project's URL/anon key there instead of exporting shell
+  # environment variables every session. Either approach works; a real
+  # environment variable always wins if both are set. "optional:" means
+  # startup does not fail when the file is absent.
+  config:
+    import: "optional:file:./application-local.yml"
+
+# --- Supabase connection ------------------------------------------------
+# Same two values the old Node backend used (backend/.env: SUPABASE_URL,
+# SUPABASE_KEY). Set them either via application-local.yml (see above) or
+# environment variables. See README.md for details.
+supabase:
+  url: ${SUPABASE_URL:}
+  key: ${SUPABASE_KEY:}
+  connect-timeout-ms: ${SUPABASE_CONNECT_TIMEOUT_MS:5000}
+  read-timeout-ms: ${SUPABASE_READ_TIMEOUT_MS:8000}
+
+# --- Google Maps (in-app directions) ------------------------------------
+# Key with the ROUTES API enabled. Held here rather than in the Flutter app
+# because web-service APIs cannot be restricted to an Android package+SHA-1,
+# and because Google sends no CORS headers on the Routes endpoint (so a
+# direct call from Flutter web would be blocked by the browser).
+# Optional: when unset, /api/directions returns 503 and everything else
+# still works.
+google:
+  maps:
+    api-key: ${GOOGLE_MAPS_API_KEY:}
+    connect-timeout-ms: ${MAPS_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${MAPS_READ_TIMEOUT_MS:8000}
+
+# --- CORS -----------------------------------------------------------------
+# Only relevant if a browser (e.g. Flutter web) calls this API directly.
+# Native Android/iOS HTTP calls are not subject to CORS at all.
+# Comma-separated list of allowed origins; "*" allows any origin (fine for
+# local development, tighten before any public deployment).
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
+
+logging:
+  level:
+    root: INFO
+    com.sitcheck.occupancy: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never

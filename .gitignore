@@ -1,90 +1,74 @@
-# Miscellaneous
-*.class
-*.log
-*.pyc
-*.swp
-.DS_Store
-.atom/
-.buildlog/
-.history
-.svn/
-.swiftpm/
-Thumbs.db
-ehthumbs.db
-Desktop.ini
+# =====================================================================
+#  SitCheck - Comprehensive .gitignore
+# =====================================================================
 
-# IntelliJ related
-*.iml
-*.ipr
-*.iws
-.idea/
+# ---------------------------------------------------------------------
+#  1. Local Secrets & Sensitive Configurations
+# ---------------------------------------------------------------------
+# Local secrets - the single source of truth for API keys.
+# tool/apply_keys.py stamps these into the platform files.
+keys.properties
+!keys.properties.example
 
-# Visual Studio Code related
-.vscode/
-# .vscode/launch.json # Uncomment if you want to include launch configurations
+# Environment variables
+.env
+*.env
+.env.*
+!.env.example
+!env.example
 
-# Flutter/Dart/Pub related
-**/doc/api/
+# Spring Boot local configs (holds Supabase service_role keys & secrets)
+application-local.yml
+**/application-local.yml
+**/application-*.local.yml
+!application-local.yml.example
+!**/application-local.yml.example
+
+# Cloud & Google credentials
+google-services.json
+GoogleService-Info.plist
+
+service-account*.json
+*-firebase-adminsdk-*.json
+
+# Signing keys & certificates
+*.pfx
+*.jks
+*.keystore
+*.p12
+*.pem
+*.crt
+*.key
+
+# ---------------------------------------------------------------------
+#  2. Flutter & Dart (Mobile App)
+# ---------------------------------------------------------------------
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
+.packages
 .pub-cache/
 .pub/
 /build/
+build/
+**/build/
 /coverage/
 
-# Node.js related
-node_modules/
-**/node_modules/
-npm-debug.log
-yarn-error.log
-package-lock.json # Optional: Some teams commit this, others don't. Keeping it is usually recommended, but if you want to ignore it, uncomment.
-# yarn.lock
-
-# Python related
-__pycache__/
-**/__pycache__/
-*.py[cod]
-*$py.class
-.venv/
-venv/
-ENV/
-env/
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Large Media & Models (YOLO/CV)
-*.mp4
-*.avi
-*.mov
-*.mkv
-*.zip
-*.tar.gz
-*.pt
-*.pth
-*.onnx
-*.tflite
-# If you specifically want to track the best.pt model, you can force add it with:
-# !YOLO/my_model/train/weights/best.pt
-
-# Android related
-**/android/.gradle
+# Android build outputs & local config
+**/android/.gradle/
 **/android/captures/
+**/android/.kotlin/
 **/android/local.properties
 **/android/key.properties
 **/android/**/generated/
 **/android/**/intermediates/
 **/android/**/tmp/
 **/android/**/outputs/
-**/android/app/debug
-**/android/app/profile
-**/android/app/release
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
 
-# Editor/IDE related
-.cursor/
-
-# iOS/macOS related
+# iOS / macOS build files
 **/ios/Flutter/.last_build_id
 **/ios/Flutter/Generated.xcconfig
 **/ios/Flutter/app.flx
@@ -93,41 +77,64 @@ htmlcov/
 **/ios/Flutter/flutter_export_environment.sh
 **/ios/ServiceDefinitions.json
 **/ios/Runner/GeneratedPluginRegistrant.*
-
 **/macos/Flutter/ephemeral/
+**/ios/Flutter/ephemeral/
 
-# Windows related
+# Desktop (Windows / Linux)
 **/windows/flutter/ephemeral/
-
-# Linux related
 **/linux/flutter/ephemeral/
 
-# Web related
-lib/generated_plugin_registrant.dart
-
-# Symbolication related
+# Symbolication & Obfuscation mappings
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
 
-# Sensitive Files & Environment Variables
-.env
-*.env
-.env.*
+# ---------------------------------------------------------------------
+#  3. Spring Boot / Java / Maven (Backend)
+# ---------------------------------------------------------------------
+target/
+**/target/
+*.class
+*.war
+*.ear
+*.nar
+*.dumpstream
+**/surefire-reports/
+**/maven-status/
+**/maven-archiver/
+
+# JVM crash logs
+hs_err_pid*
+replay_pid*
+
+# ---------------------------------------------------------------------
+#  4. Python & AI / YOLO (Computer Vision)
+# ---------------------------------------------------------------------
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.venv/
+venv/
+ENV/
 env/
-google-services.json
-GoogleService-Info.plist
+.pytest_cache/
+.coverage
+htmlcov/
+tool/__pycache__/
 
-# Signing Keys & Certificates
-*.jks
-*.keystore
-*.p12
-*.pem
-*.crt
-*.key
+# Large Models & Weights (never commit weights; store links in README / Releases)
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.engine
+*.bin
 
-# YOLO & AI Training Datasets
+# YOLO runs, training checkpoints & datasets
+runs/
+**/runs/
 New YOLO/runs/
 New YOLO/images/
 New YOLO/labels/
@@ -136,9 +143,76 @@ YOLO/my_model/train/
 YOLO/my_model/*.jpg
 YOLO/my_model/*.png
 
-# Local Scripts & Batches
-run_demo.bat
-start_services.bat
+# Detector zone files (per-camera and machine-specific)
+YOLO/detection/zones*.json
 
-# SQL Dumps (Uncomment to ignore local database setup files)
-# *.sql
+# Large media files (videos & heavy archives)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.zip
+*.tar.gz
+*.tar
+*.rar
+*.7z
+
+# ---------------------------------------------------------------------
+#  5. Build Artifacts & Binaries
+# ---------------------------------------------------------------------
+# Never commit APK/AAB to git history (attach to GitHub Releases instead)
+*.apk
+*.aab
+*.ipa
+*.app.zip
+
+# ---------------------------------------------------------------------
+#  6. Node.js (Legacy Backend / Tools)
+# ---------------------------------------------------------------------
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ---------------------------------------------------------------------
+#  7. IDEs, Editors & OS Files
+# ---------------------------------------------------------------------
+# Visual Studio Code
+.vscode/
+
+# IntelliJ / Android Studio
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Cursor / Atom / Others
+.cursor/
+.atom/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ---------------------------------------------------------------------
+#  8. Local Scripts & Scratch Files
+# ---------------------------------------------------------------------
+# College submission (report, dataset, software installers) - share separately
+CEC-ISE-*/
+
+# Old start script for the removed Node backend
+run_demo.bat
+_*.json
+_*.log
+*.log
+*.tmp
+*.bak
+*.swp

@@ -82,7 +82,11 @@ class RestaurantCard extends StatelessWidget {
                     children: [
                       Icon(Icons.star, color: Colors.amber[700], size: 18),
                       const SizedBox(width: 4),
-                      Text('${restaurant.rating.toStringAsFixed(1)} (${restaurant.reviewCount})'),
+                      // "New" rather than "0.0 (0)": an unreviewed venue
+                      // should not read as a badly rated one.
+                      Text(restaurant.reviewCount == 0
+                          ? 'New'
+                          : '${restaurant.rating.toStringAsFixed(1)} (${restaurant.reviewCount})'),
                       const Spacer(),
                       Text(restaurant.priceRange),
                     ],
@@ -92,7 +96,9 @@ class RestaurantCard extends StatelessWidget {
                     children: [
                       const Icon(Icons.place_outlined, size: 18, color: Colors.black54),
                       const SizedBox(width: 4),
-                      Text('${restaurant.distanceKm.toStringAsFixed(1)} km • Nearby'),
+                      Text(restaurant.distanceKm > 0
+                          ? '${restaurant.distanceKm.toStringAsFixed(1)} km away'
+                          : 'Distance unavailable'),
                     ],
                   ),
                   const SizedBox(height: 12),

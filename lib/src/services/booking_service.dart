@@ -19,6 +19,9 @@ class BookingService {
     required DateTime bookingDateTime,
     String? imagePath,
     String? notes,
+    String? paymentId,
+    String? paymentStatus,
+    int? amountPaise,
   }) async {
     final date = _dateFormatter.format(bookingDateTime);
     final time = _timeFormatter.format(bookingDateTime);
@@ -39,6 +42,11 @@ class BookingService {
         'status': BookingStatus.confirmed.name, // Auto-confirm for now
         'image_path': imagePath,
         'notes': notes,
+        // Razorpay demo payment. 'unpaid' when the flow ran without a
+        // gateway; amount is in paise (Rs.200 -> 20000).
+        'payment_id': paymentId,
+        'payment_status': paymentStatus ?? 'unpaid',
+        'amount_paise': amountPaise,
       }).select().single();
 
       // 2. Update restaurant table status to 'occupied' in the JSON column
@@ -48,6 +56,12 @@ class BookingService {
           .select('tables, occupancy_status')
           .eq('id', restaurantId)
           .single();
+
+      // The tables column is the live, right-now status - a booking for
+      // another day must not touch it.
+      if (date != _dateFormatter.format(DateTime.now())) {
+        return response['id'].toString();
+      }
 
       final List<dynamic> tablesJson = restaurantData['tables'] ?? [];
       final updatedTables = tablesJson.map((t) {
@@ -133,7 +147,11 @@ class BookingService {
       final now = DateTime.now();
       final today = _dateFormatter.format(now);
       
-      // Try fetching from main table first (works for owners)
+      // The bookings table returns every row to the owner but only their own
+      // rows to a diner, so it is combined with the public view below rather
+      // than used instead of it - otherwise a diner with a booking today would
+      // stop seeing everyone else's.
+      final bookings = <String, OwnerBooking>{};
       try {
         final response = await _client
             .from('bookings')
@@ -142,25 +160,41 @@ class BookingService {
             .eq('booking_date', today)
             .inFilter('status', ['confirmed', 'reserved', 'occupied', 'checkedIn']);
         
-        if ((response as List).isNotEmpty) {
-          return (response).map((row) => _mapToOwnerBooking(row)).toList();
+        for (final row in response as List) {
+          final booking = _mapToOwnerBooking(row);
+          bookings[booking.id] = booking;
         }
       } catch (_) {
-        // Ignore error and fall back to public view
+        // Ignore error and rely on the public view
       }
 
-      // Fallback to public_bookings view (works for everyone)
+      // public_bookings view (works for everyone)
       final publicResponse = await _client
           .from('public_bookings')
           .select()
           .eq('restaurant_id', restaurantId)
           .eq('booking_date', today);
 
-      return (publicResponse as List).map((row) => _mapToOwnerBooking(row)).toList();
+      for (final row in publicResponse as List) {
+        final booking = _mapToOwnerBooking(row);
+        bookings.putIfAbsent(booking.id, () => booking);
+      }
+      return bookings.values.toList();
     } catch (e) {
       debugPrint('BookingService: Failed to fetch active bookings: $e');
       return [];
     }
+  }
+
+  /// Table ids/labels already booked at [restaurantId] on [date]. Throws on
+  /// failure so the caller never mistakes "unknown" for "everything is free".
+  Future<Set<String>> fetchBookedTables(String restaurantId, DateTime date) async {
+    final response = await _client
+        .from('public_bookings')
+        .select('table_label')
+        .eq('restaurant_id', restaurantId)
+        .eq('booking_date', _dateFormatter.format(date));
+    return response.map((row) => row['table_label']).whereType<String>().toSet();
   }
 
   OwnerBooking _mapToOwnerBooking(Map<String, dynamic> row) {

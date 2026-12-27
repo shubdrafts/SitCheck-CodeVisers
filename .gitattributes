@@ -1,0 +1,4 @@
+# Windows scripts need CRLF, also when the repo is downloaded as a ZIP.
+*.bat text eol=crlf
+# Git hooks are shell scripts and need LF.
+.githooks/* text eol=lf

@@ -43,6 +43,9 @@ class _SignInScreenState extends State<SignInScreen> {
       );
 
       if (profile.role != widget.role) {
+        // Supabase has already stored the session, so without this the next
+        // app start would silently log this account in anyway.
+        await _service.signOut();
         throw const AuthException('This account is registered for a different role.');
       }
 

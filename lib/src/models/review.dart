@@ -30,14 +30,22 @@ class Review {
   }
 
   factory Review.fromJson(Map<String, dynamic> json) {
+    // Every cast here is null-tolerant on purpose. reviews.user_id and
+    // reviews.rating are both nullable columns, profiles.name can be null,
+    // and the profiles join is absent entirely when the review is fetched
+    // without it - each of those threw a TypeError before, taking the whole
+    // restaurant detail screen down with it.
+    final profile = json['profiles'];
+    final author = profile is Map<String, dynamic> ? profile['name'] as String? : null;
+
     return Review(
-      id: json['id'] as String,
-      userId: json['user_id'] as String,
-      // Handle join with profiles table for author name
-      author: json['profiles'] != null ? json['profiles']['name'] as String : 'Anonymous',
+      id: json['id']?.toString() ?? '',
+      userId: json['user_id'] as String? ?? '',
+      author: (author == null || author.isEmpty) ? 'Anonymous' : author,
       comment: json['comment'] as String? ?? '',
-      rating: (json['rating'] as num).toDouble(),
-      createdAt: DateTime.parse(json['created_at'] as String),
+      rating: (json['rating'] as num?)?.toDouble() ?? 0,
+      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
+          DateTime.now(),
     );
   }
 

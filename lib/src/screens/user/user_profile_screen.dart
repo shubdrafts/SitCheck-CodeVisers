@@ -259,7 +259,14 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             }
           }
         } else {
+          // Guest (or a session with no profile): the storage RLS policy
+          // keys the upload path on auth.uid(), so there is nowhere to put
+          // the file. Previously this just stopped the spinner with no
+          // explanation, which read as "upload silently does nothing".
           setState(() => _isUploadingPhoto = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Sign in to upload a profile photo.')),
+          );
         }
       } else {
         if (mounted) setState(() => _isUploadingPhoto = false);
@@ -321,7 +328,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             title: const Text('Database Setup Required'),
             content: const Text(
               'The "profiles" table is missing in your database.\n\n'
-              'Please run the "create_profiles_table.sql" script in your Supabase Dashboard SQL Editor to fix this.',
+              'Please run the scripts in the "supabase" folder, in order, in your Supabase Dashboard SQL Editor to fix this.',
             ),
             actions: [
               TextButton(
@@ -634,7 +641,7 @@ class _ProfileForm extends StatelessWidget {
             icon: const Icon(Icons.logout_outlined, size: 18),
             label: const Text('Sign out'),
             style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
               foregroundColor: AppColors.red,
               side: const BorderSide(color: AppColors.red),
             ),

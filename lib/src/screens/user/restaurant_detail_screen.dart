@@ -1,14 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:uuid/uuid.dart';
 
 import '../../controllers/restaurant_controller.dart';
 import '../../core/session/session_controller.dart';
 import '../../models/restaurant.dart';
+import 'user_map_screen.dart';
 import '../../models/review.dart';
-import '../../models/table_slot.dart';
 import '../../models/user_role.dart';
 import '../../theme/app_theme.dart';
 import '../auth/auth_decision_screen.dart';
@@ -67,8 +67,9 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
 
     if (bookingResult != null && bookingResult['tables'] != null) {
       if (!mounted) return;
-      final updatedTables = bookingResult['tables'] as List<TableSlot>;
-      await context.read<RestaurantController>().updateTables(restaurant.id, updatedTables);
+      // Re-read instead of pushing the sheet's copy: that copy may describe
+      // another day, and diners cannot write to the restaurant row anyway.
+      await context.read<RestaurantController>().refreshRestaurant(restaurant.id);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -111,8 +112,13 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
         );
       } catch (e) {
         if (!mounted) return;
+        final alreadyReviewed = e is PostgrestException && e.code == '23505';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to submit review: $e')),
+          SnackBar(
+            content: Text(alreadyReviewed
+                ? 'You have already reviewed this restaurant.'
+                : 'Failed to submit review: $e'),
+          ),
         );
       }
     }
@@ -151,29 +157,15 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
     );
   }
 
-  Future<void> _openDirections(Restaurant restaurant) async {
-    const origin = 'Mangalore City, India';
-    final encodedOrigin = Uri.encodeComponent(origin);
-    final encodedDestination = Uri.encodeComponent(restaurant.address);
-    final googleMapsAppUri = Uri.parse(
-      'comgooglemaps://?saddr=$encodedOrigin&daddr=$encodedDestination&directionsmode=driving',
+  void _openDirections(Restaurant restaurant) {
+    // Opens the route INSIDE SitCheck instead of launching the Google Maps
+    // app. UserMapScreen draws the polyline from the user's current location
+    // and shows distance/duration; the back button returns here.
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => UserMapScreen(focusRestaurant: restaurant),
+      ),
     );
-    final webFallback = Uri.parse(
-      'https://www.google.com/maps/dir/?api=1&origin=$encodedOrigin&destination=$encodedDestination',
-    );
-
-    try {
-      if (await canLaunchUrl(googleMapsAppUri)) {
-        await launchUrl(googleMapsAppUri);
-        return;
-      }
-      await launchUrl(webFallback, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to open directions')),
-      );
-    }
   }
 
   @override
@@ -336,7 +328,10 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.place_outlined),
                       title: Text(restaurant.address),
-                      subtitle: Text('${restaurant.distanceKm.toStringAsFixed(1)} km away'),
+                      // From the home screen; 0 means the location is unknown.
+                      subtitle: widget.restaurant.distanceKm > 0
+                          ? Text('${widget.restaurant.distanceKm.toStringAsFixed(1)} km away')
+                          : null,
                     ),
                     const SizedBox(height: 24),
                     Row(
@@ -393,7 +388,9 @@ class _Header extends StatelessWidget {
           children: [
             Icon(Icons.star, color: Colors.amber[700], size: 18),
             const SizedBox(width: 4),
-            Text('${restaurant.rating.toStringAsFixed(1)} • ${restaurant.reviewCount} reviews'),
+            Text(restaurant.reviewCount == 0
+                ? 'No reviews yet'
+                : '${restaurant.rating.toStringAsFixed(1)} • ${restaurant.reviewCount} reviews'),
             const SizedBox(width: 12),
             const Text('•'),
             const SizedBox(width: 12),

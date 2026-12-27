@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/session/session_controller.dart';
+import '../../services/supabase_service.dart';
 import '../../models/user_role.dart';
 import '../../theme/app_theme.dart';
 import '../owner/owner_shell.dart';
@@ -25,12 +26,23 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkAuthAndNavigate() async {
-    // Wait a bit for splash screen to be visible
+    final sessionController = context.read<SessionController>();
+
+    // Rehydrate a persisted Supabase login before deciding where to go.
+    // supabase_flutter keeps the token across restarts, but SessionController
+    // always starts as a guest - so without this every returning user was
+    // bounced back to role selection and asked to sign in again.
+    final restored = await SupabaseService().restoreSession();
+    if (restored != null) {
+      sessionController.setAuthenticated(restored.$1, restored.$2);
+    }
+
+    // Keep the splash visible briefly regardless of how fast that resolved.
     await Future.delayed(const Duration(milliseconds: 1500));
 
     if (!mounted) return;
 
-    final session = context.read<SessionController>().state;
+    final session = sessionController.state;
 
     if (session.isGuest) {
       // Navigate to role selection

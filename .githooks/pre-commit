@@ -1,0 +1,40 @@
+#!/bin/sh
+# Blocks commits that contain real keys. Mentioning a key by name is fine.
+#
+# Turn it on once per laptop:   git config core.hooksPath .githooks
+
+bad=0
+block() { echo "BLOCKED: $1"; bad=1; }
+
+# Files that hold real keys must never be committed, whatever is in them.
+files=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
+  grep -E '(^|/)(keys\.properties|application-local\.yml|key\.properties|\.env|[^/]*\.(jks|keystore|p12|pfx|pem))$')
+[ -n "$files" ] && block "a private key file is staged: $files"
+
+added=$(git diff --cached -U0 --no-color --no-ext-diff | grep -a '^+')
+has() { printf '%s\n' "$added" | grep -aqE -e "$1"; }
+
+has 'AIza[0-9A-Za-z_-]{35}'              && block "a Google API key (AIza...)"
+has 'sb_secret_[0-9A-Za-z_-]{10,}'       && block "a Supabase secret key (sb_secret_...)"
+has '-----BEGIN [A-Z ]*PRIVATE KEY'      && block "a private key"
+has 'rzp_live_[0-9A-Za-z]{10,}'          && block "a LIVE Razorpay key"
+has '[Rr][Aa][Zz][Oo][Rr][Pp][Aa][Yy].*[Ss][Ee][Cc][Rr][Ee][Tt]["'"'"' ]*[:=] *["'"'"']?[0-9A-Za-z]{16,}' &&
+  block "a Razorpay key secret"
+
+# Supabase JWTs: the anon key is public by design, the service_role key gives
+# full database access. Only the middle part of the token says which it is.
+for payload in $(printf '%s\n' "$added" |
+  grep -aoE 'eyJ[0-9A-Za-z_-]+\.eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+' | cut -d. -f2 | sort -u); do
+  payload=$(printf '%s' "$payload" | tr '_-' '/+')
+  while [ $((${#payload} % 4)) -ne 0 ]; do payload="$payload="; done
+  if printf '%s' "$payload" | base64 -d 2>/dev/null | grep -aqE '"role" *: *"service_role"'; then
+    block "a Supabase service_role key (full database access)"
+  fi
+done
+
+[ "$bad" = 0 ] && exit 0
+echo
+echo "  Fix:   python tool/apply_keys.py --restore"
+echo "         git add -A && git commit ..."
+echo "         python tool/apply_keys.py     # put your keys back"
+exit 1

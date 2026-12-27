@@ -33,11 +33,12 @@ class RestaurantService {
     try {
       final response = await _client
           .from('restaurants')
-          .select('*, reviews(*, profiles(name))')
+          .select('*, reviews(*)')
           .eq('id', id)
           .maybeSingle();
 
       if (response == null) return null;
+      await _attachReviewAuthors(response);
       return _restaurantFromJson(response);
     } catch (e) {
       debugPrint('RestaurantService: Failed to fetch restaurant $id: $e');
@@ -50,11 +51,12 @@ class RestaurantService {
     try {
       final response = await _client
           .from('restaurants')
-          .select('*, reviews(*, profiles(name))')
+          .select('*, reviews(*)')
           .eq('owner_id', ownerId)
           .maybeSingle();
 
       if (response == null) return null;
+      await _attachReviewAuthors(response);
       return _restaurantFromJson(response);
     } catch (e) {
       debugPrint('RestaurantService: Failed to fetch restaurant for owner $ownerId: $e');
@@ -62,10 +64,44 @@ class RestaurantService {
     }
   }
 
-  /// Create a new restaurant
-  Future<void> createRestaurant(Restaurant restaurant) async {
+  /// Fills in each review's author name.
+  ///
+  /// reviews.user_id references auth.users, not public.profiles, so PostgREST
+  /// cannot embed `profiles(name)` inside `reviews(...)` - asking for it fails
+  /// the whole restaurant query. The names are looked up separately instead,
+  /// from the review_authors view: profiles itself is private to its owner.
+  Future<void> _attachReviewAuthors(Map<String, dynamic> restaurant) async {
+    final reviews = (restaurant['reviews'] as List?) ?? const [];
+    final userIds =
+        reviews.map((r) => r['user_id']).whereType<String>().toSet().toList();
+    if (userIds.isEmpty) return;
     try {
-      await _client.from('restaurants').upsert(_restaurantToJson(restaurant));
+      final profiles = await _client
+          .from('review_authors')
+          .select('id, name')
+          .inFilter('id', userIds);
+      final names = {for (final p in profiles) p['id']: p['name']};
+      for (final review in reviews) {
+        review['profiles'] = <String, dynamic>{'name': names[review['user_id']]};
+      }
+    } catch (e) {
+      // Non-fatal: the reviews still show, as 'Anonymous'.
+      debugPrint('RestaurantService: Failed to fetch review authors: $e');
+    }
+  }
+
+  /// Create a new restaurant and return the id Postgres assigned it.
+  ///
+  /// The 'id' column is `uuid default gen_random_uuid()`, so we deliberately
+  /// do NOT send one - the caller has no way to mint a valid UUID and any
+  /// home-made string (e.g. a millisecondsSinceEpoch value) is rejected by
+  /// Postgres with "invalid input syntax for type uuid".
+  Future<String> createRestaurant(Restaurant restaurant) async {
+    try {
+      final payload = _restaurantToJson(restaurant)..remove('id');
+      final inserted =
+          await _client.from('restaurants').insert(payload).select('id').single();
+      return inserted['id'] as String;
     } catch (e) {
       debugPrint('RestaurantService: Failed to create restaurant: $e');
       rethrow;
@@ -197,6 +233,11 @@ class RestaurantService {
       return [];
     }
 
+    final parsedReviews = (json['reviews'] as List?)
+            ?.map((r) => Review.fromJson(r as Map<String, dynamic>))
+            .toList() ??
+        const <Review>[];
+
     return Restaurant(
       id: json['id'] as String,
       ownerId: json['owner_id'] as String,
@@ -217,14 +258,12 @@ class RestaurantService {
         (e) => e.name == (json['occupancy_status'] as String? ?? 'empty'),
         orElse: () => OccupancyStatus.empty,
       ),
-      // Default values for fields not stored in Supabase
-      rating: 4.5,
-      reviewCount: 0,
+      // distanceKm is filled in by the UI from the device's location
+      // (UserHomeScreen -> LocationUtils), so it starts at zero here.
       distanceKm: 0.0,
-      reviews: (json['reviews'] as List?)
-              ?.map((r) => Review.fromJson(r as Map<String, dynamic>))
-              .toList() ??
-          [],
+      rating: _averageRating(parsedReviews),
+      reviewCount: parsedReviews.length,
+      reviews: parsedReviews,
     );
   }
 
@@ -248,18 +287,33 @@ class RestaurantService {
     };
   }
 
+  static TableStatus? _statusFromName(Object? name) {
+    for (final status in TableStatus.values) {
+      if (status.name == name) return status;
+    }
+    return null;
+  }
+
   TableSlot _tableFromJson(Map<String, dynamic> json) {
-    return TableSlot(
+    final table = TableSlot(
       id: json['id'] as String,
       label: json['label'] as String,
       seats: json['seats'] as int,
-      status: TableStatus.values.firstWhere(
-        (e) => e.name == (json['status'] as String? ?? 'available'),
-        orElse: () => TableStatus.available,
-      ),
+      status: _statusFromName(json['status']) ?? TableStatus.available,
       lastUpdated: json['last_updated'] != null
           ? DateTime.parse(json['last_updated'] as String)
           : DateTime.now(),
+      demoAt: DateTime.tryParse(json['demo_at'] as String? ?? ''),
+      beforeDemo: _statusFromName(json['before_demo']),
+    );
+    if (table.demoAt == null || table.isDemoLive) return table;
+    // The video was closed without a clean stop: it is over all the same.
+    return TableSlot(
+      id: table.id,
+      label: table.label,
+      seats: table.seats,
+      status: table.beforeDemo ?? table.status,
+      lastUpdated: table.lastUpdated,
     );
   }
 
@@ -270,7 +324,19 @@ class RestaurantService {
       'seats': table.seats,
       'status': table.status.name,
       'last_updated': table.lastUpdated?.toIso8601String() ?? DateTime.now().toIso8601String(),
+      if (table.demoAt != null)
+        'demo_at': table.demoAt!.toUtc().toIso8601String(),
+      if (table.beforeDemo != null) 'before_demo': table.beforeDemo!.name,
     };
+  }
+
+  /// Mean of the joined reviews. Returns 0 when there are none, so the UI
+  /// can show "no reviews yet" instead of an invented score - the previous
+  /// code hardcoded 4.5 for every restaurant regardless of its reviews.
+  double _averageRating(List<Review> reviews) {
+    if (reviews.isEmpty) return 0;
+    final sum = reviews.fold<double>(0, (total, r) => total + r.rating);
+    return sum / reviews.length;
   }
 
   OccupancyStatus _deriveOccupancyStatus(List<TableSlot> tables) {
@@ -281,6 +347,36 @@ class RestaurantService {
     if (ratio < 0.3) return OccupancyStatus.empty;
     if (ratio < 0.7) return OccupancyStatus.partial;
     return OccupancyStatus.full;
+  }
+
+  /// Aggregated review stats for every restaurant, keyed by restaurant id.
+  ///
+  /// The realtime .stream() below delivers RAW `restaurants` rows - it cannot
+  /// carry a joined reviews[] array the way fetchRestaurantById() does - so
+  /// the home feed had no way to know a restaurant's rating and showed
+  /// "0.0 (0)" for all of them. The controller merges this in per stream
+  /// event. Backed by the restaurant_ratings view in supabase/01_setup.sql.
+  Future<Map<String, ({double rating, int count})>> fetchRatings() async {
+    try {
+      final response = await _client
+          .from('restaurant_ratings')
+          .select('restaurant_id, avg_rating, review_count');
+
+      final result = <String, ({double rating, int count})>{};
+      for (final row in (response as List)) {
+        final id = row['restaurant_id'] as String?;
+        if (id == null) continue;
+        result[id] = (
+          rating: (row['avg_rating'] as num?)?.toDouble() ?? 0,
+          count: (row['review_count'] as num?)?.toInt() ?? 0,
+        );
+      }
+      return result;
+    } catch (e) {
+      // Non-fatal: the feed still renders, just without aggregate ratings.
+      debugPrint('RestaurantService: Failed to fetch ratings: $e');
+      return const {};
+    }
   }
 
   /// Stream of all restaurants for real-time updates

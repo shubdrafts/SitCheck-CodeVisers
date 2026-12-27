@@ -12,8 +12,12 @@ class TableOccupancyScreen extends StatefulWidget {
 }
 
 class _TableOccupancyScreenState extends State<TableOccupancyScreen> {
-  // Default to Android Emulator, but can be updated at runtime
-  String _backendUrl = 'http://10.0.2.2:3000';
+  // Backend base URL. 'localhost' is correct for a physical device that
+  // has `adb reverse tcp:3000 tcp:3000` running, and for desktop/web runs.
+  // On the Android EMULATOR, change this to http://10.0.2.2:3000 via the
+  // settings icon in the app bar (10.0.2.2 is the emulator's alias for the
+  // host machine and does not resolve on a real phone).
+  String _backendUrl = 'http://localhost:3000';
   
   Map<String, dynamic>? _occupancyData;
   bool _isLoading = true;
@@ -89,7 +93,7 @@ class _TableOccupancyScreenState extends State<TableOccupancyScreen> {
     }
 
     try {
-      print('Fetching from: $_backendUrl/api/occupancy');
+      debugPrint('Fetching from: $_backendUrl/api/occupancy');
       final response = await http.get(Uri.parse('$_backendUrl/api/occupancy'))
           .timeout(const Duration(seconds: 5));
 
@@ -219,7 +223,7 @@ class _TableOccupancyScreenState extends State<TableOccupancyScreen> {
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -246,7 +250,7 @@ class _TableOccupancyScreenState extends State<TableOccupancyScreen> {
             value,
             style: const TextStyle(
               fontSize: 48,
-              fontWeight: 'bold',
+              fontWeight: FontWeight.bold,
               color: Colors.black87,
             ),
           ),

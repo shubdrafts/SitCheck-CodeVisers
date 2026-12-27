@@ -15,6 +15,8 @@ import '../../services/supabase_service.dart';
 import '../../theme/app_theme.dart';
 import '../common/role_selection_screen.dart';
 
+import 'widgets/no_restaurant_placeholder.dart';
+
 class OwnerProfileScreen extends StatefulWidget {
   const OwnerProfileScreen({super.key});
 
@@ -77,8 +79,12 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
   Widget build(BuildContext context) {
     final session = context.watch<SessionController>().state;
     final profile = session.profile;
-    final ownerId = profile?.id ?? 'owner-1';
-    final restaurant = context.watch<RestaurantController>().getByOwnerId(ownerId);
+    final ownerId = profile?.id;
+    final restaurant = ownerId == null
+        ? null
+        : context.watch<RestaurantController>().getByOwnerIdOrNull(ownerId);
+    if (restaurant == null) return const NoRestaurantPlaceholder();
+
     _initializeOwner(profile);
     _initializeRestaurant(restaurant);
 
@@ -463,9 +469,24 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
       if (image != null && mounted) {
         setState(() => _pickedBanner = image);
 
-        final restaurant = context.read<RestaurantController>().getByOwnerId(
-              context.read<SessionController>().state.profile?.id ?? 'owner-1',
+        // The upload path is restaurants/<restaurantId>/... and the storage
+        // RLS policy checks that the signed-in user actually OWNS that
+        // restaurant. Resolving the wrong id here (the old 'owner-1'
+        // fallback did exactly that) makes the upload fail with a policy
+        // violation, which surfaced as "Failed to upload banner".
+        final ownerId = context.read<SessionController>().state.profile?.id;
+        final restaurant = ownerId == null
+            ? null
+            : context.read<RestaurantController>().getByOwnerIdOrNull(ownerId);
+        if (restaurant == null) {
+          if (mounted) {
+            setState(() => _isUploadingBanner = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Set up your restaurant before uploading a banner.')),
             );
+          }
+          return;
+        }
         final uploadedUrl =
             await _storageService.uploadRestaurantBanner(image, restaurant.id);
         if (!mounted) return;
@@ -545,9 +566,19 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
     try {
       final image = await _storageService.pickImage(source);
       if (image != null && mounted) {
-        final restaurant = context.read<RestaurantController>().getByOwnerId(
-              context.read<SessionController>().state.profile?.id ?? 'owner-1',
+        final ownerId = context.read<SessionController>().state.profile?.id;
+        final restaurant = ownerId == null
+            ? null
+            : context.read<RestaurantController>().getByOwnerIdOrNull(ownerId);
+        if (restaurant == null) {
+          if (mounted) {
+            setState(() => _isUploadingMenu = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Set up your restaurant before adding menu images.')),
             );
+          }
+          return;
+        }
         final uploadedUrl = await _storageService.uploadMenuImage(image, restaurant.id);
         if (!mounted) return;
         setState(() {
@@ -604,10 +635,17 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
       if (!mounted) return;
       final (label, seats) = result;
       if (label.isEmpty) return;
-      await context.read<RestaurantController>().addTable(
-            restaurantId,
-            TableSlot(id: label, label: label, seats: seats),
-          );
+      try {
+        await context.read<RestaurantController>().addTable(
+              restaurantId,
+              TableSlot(id: label, label: label, seats: seats),
+            );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to add table: $e')),
+        );
+      }
     }
   }
 
@@ -637,11 +675,18 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
 
     if (result != null) {
       if (!mounted) return;
-      context.read<RestaurantController>().updateTableMetadata(
-            restaurantId,
-            tableId: table.id,
-            seats: result,
-          );
+      try {
+        await context.read<RestaurantController>().updateTableMetadata(
+              restaurantId,
+              tableId: table.id,
+              seats: result,
+            );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update table: $e')),
+        );
+      }
     }
   }
 

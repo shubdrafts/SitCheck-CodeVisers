@@ -21,12 +21,12 @@ class OwnerBooking {
   final String? guestPhone;
   final String? imagePath;
 
-  OwnerBooking copyWith({BookingStatus? status}) {
+  OwnerBooking copyWith({BookingStatus? status, String? tableLabel}) {
     return OwnerBooking(
       id: id,
       guestName: guestName,
       partySize: partySize,
-      tableLabel: tableLabel,
+      tableLabel: tableLabel ?? this.tableLabel,
       time: time,
       status: status ?? this.status,
       guestPhone: guestPhone,

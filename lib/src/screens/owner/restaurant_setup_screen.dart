@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../controllers/restaurant_controller.dart';
 import '../../core/session/session_controller.dart';
 import '../../models/geo_point.dart';
 import '../../models/occupancy_status.dart';
 import '../../models/restaurant.dart';
 import '../../services/restaurant_service.dart';
-import 'owner_shell.dart';
 
 class RestaurantSetupScreen extends StatefulWidget {
   const RestaurantSetupScreen({super.key});
@@ -47,9 +45,12 @@ class _RestaurantSetupScreenState extends State<RestaurantSetupScreen> {
 
       final service = RestaurantService();
       
-      // Create a new restaurant object
+      // Create a new restaurant object.
+      // id is left empty on purpose: restaurants.id is a uuid with a
+      // gen_random_uuid() default, and RestaurantService.createRestaurant
+      // strips it from the payload so Postgres assigns a real one.
       final newRestaurant = Restaurant(
-        id: '${DateTime.now().millisecondsSinceEpoch}-${userId.substring(0, 4)}', // Unique ID
+        id: '',
         ownerId: userId,
         name: _nameController.text.trim(),
         cuisine: _cuisineController.text.trim(),

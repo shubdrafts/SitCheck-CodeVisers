@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../../controllers/restaurant_controller.dart';
 import '../../../models/table_slot.dart';
 import '../../../services/booking_service.dart';
+import '../../../config/razorpay_config.dart';
+import '../../../services/payment_service.dart';
 import '../../../theme/app_colors.dart';
 import '../widgets/occupancy_chart.dart';
+import 'booking_confirmation_dialog.dart';
 
 class BookingSheet extends StatefulWidget {
   const BookingSheet({
@@ -27,6 +33,7 @@ class BookingSheet extends StatefulWidget {
 class _BookingSheetState extends State<BookingSheet> {
   final _formKey = GlobalKey<FormState>();
   final _bookingService = BookingService();
+  final _paymentService = PaymentService();
   late List<TableSlot> _tables;
   final Set<String> _selectedIds = {};
 
@@ -41,20 +48,38 @@ class _BookingSheetState extends State<BookingSheet> {
 
   bool _isProcessing = false;
 
+  late final RestaurantController _restaurants;
+  Timer? _otherDayTimer;
+
+  /// Table ids/labels booked on [_selectedDate] when that is not today.
+  Set<String> _bookedOnDate = {};
+
   @override
   void initState() {
     super.initState();
-    _tables = List.from(widget.tables);
     _selectedDate = DateTime.now();
     _selectedTime = TimeOfDay.now();
+    // Follow the controller while the sheet is open, so a change made by the
+    // owner, the camera or another diner shows up here too.
+    _restaurants = context.read<RestaurantController>();
+    _tables = _currentTables();
+    _restaurants.addListener(_syncTables);
+    _otherDayTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _refreshOtherDay(),
+    );
   }
 
   @override
   void dispose() {
+    _restaurants.removeListener(_syncTables);
+    _otherDayTimer?.cancel();
     _nameController.dispose();
     _phoneController.dispose();
     _guestController.dispose();
     _notesController.dispose();
+    // Razorpay leaks its event handlers unless cleared.
+    _paymentService.dispose();
     super.dispose();
   }
 
@@ -67,8 +92,69 @@ class _BookingSheetState extends State<BookingSheet> {
       _tables.where((t) => t.status == TableStatus.reserved).length +
       _selectedCount;
 
+  bool get _isToday => DateUtils.isSameDay(_selectedDate, DateTime.now());
+
+  /// Tables as they stand now for the selected day.
+  ///
+  /// Live status only describes today. For any other day a table is free
+  /// unless somebody has booked it for that day.
+  List<TableSlot> _currentTables() {
+    final live =
+        _restaurants.getByIdOrNull(widget.restaurantId)?.tables ?? widget.tables;
+    if (_isToday) return List.of(live);
+    return live
+        .map((t) => t.copyWith(
+              status:
+                  _bookedOnDate.contains(t.id) || _bookedOnDate.contains(t.label)
+                      ? TableStatus.reserved
+                      : TableStatus.available,
+            ))
+        .toList();
+  }
+
+  /// Shows the latest tables and drops any selected one that is no longer
+  /// free. Returns false when something was dropped.
+  bool _applyLatestTables() {
+    final latest = _currentTables();
+    final free = {
+      for (final t in latest)
+        if (t.status == TableStatus.available) t.id,
+    };
+    final lost = _selectedIds.difference(free);
+    final lostLabels =
+        _tables.where((t) => lost.contains(t.id)).map((t) => t.label).join(', ');
+    setState(() {
+      _tables = latest;
+      _selectedIds.removeAll(lost);
+    });
+    if (lost.isEmpty) return true;
+    _showMessage('$lostLabels just became unavailable, so your selection was '
+        'updated. Please choose again.');
+    return false;
+  }
+
+  void _syncTables() {
+    // Leave the selection alone while a booking is being paid for and saved.
+    if (!mounted || _isProcessing) return;
+    _applyLatestTables();
+  }
+
+  Future<void> _refreshOtherDay() async {
+    if (_isToday || _isProcessing) return;
+    final date = _selectedDate;
+    try {
+      final booked =
+          await _bookingService.fetchBookedTables(widget.restaurantId, date);
+      if (!mounted || _isProcessing || date != _selectedDate) return;
+      _bookedOnDate = booked;
+      _applyLatestTables();
+    } catch (e) {
+      debugPrint('BookingSheet: could not refresh bookings for $date: $e');
+    }
+  }
+
   void _toggleSelection(TableSlot table) {
-    if (table.status != TableStatus.available) return;
+    if (_isProcessing || table.status != TableStatus.available) return;
 
     setState(() {
       if (_selectedIds.contains(table.id)) {
@@ -79,15 +165,95 @@ class _BookingSheetState extends State<BookingSheet> {
     });
   }
 
+  /// Messages are dialogs because a SnackBar would open on the page behind
+  /// this sheet, where the sheet covers it.
+  Future<void> _showMessage(String message) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _confirmSelection() async {
     if (_selectedIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select at least one table to continue.')),
-      );
+      _showMessage('Select at least one table to continue.');
+      return;
+    }
+
+    final guests = int.parse(_guestController.text.trim());
+    final seats = _tables
+        .where((t) => _selectedIds.contains(t.id))
+        .fold<int>(0, (sum, t) => sum + t.seats);
+    if (guests > seats) {
+      _showMessage('$guests guests need more than the $seats seats selected. '
+          'Select more tables or reduce the number of guests.');
       return;
     }
 
     setState(() => _isProcessing = true);
+
+    // Last check before any money moves: the table may have been taken in the
+    // seconds since the screen last updated.
+    try {
+      if (_isToday) {
+        await _restaurants.refreshRestaurant(widget.restaurantId);
+      } else {
+        _bookedOnDate = await _bookingService.fetchBookedTables(
+            widget.restaurantId, _selectedDate);
+      }
+    } catch (e) {
+      debugPrint('BookingSheet: could not re-check tables: $e');
+      if (!mounted) return;
+      setState(() => _isProcessing = false);
+      _showMessage('Could not check the tables. Please try again.');
+      return;
+    }
+    if (!mounted) return;
+    if (!_applyLatestTables()) {
+      setState(() => _isProcessing = false);
+      return;
+    }
+
+    // Charge BEFORE creating the booking. The other order would leave a
+    // confirmed row behind whenever a payment failed or was dismissed.
+    final amountPaise =
+        RazorpayConfig.bookingFeePaisePerTable * _selectedIds.length;
+    String? paymentId;
+    var paymentStatus = 'unpaid';
+
+    if (RazorpayConfig.isConfigured) {
+      final result = await _paymentService.checkout(
+        amountPaise: amountPaise,
+        description: '${_selectedIds.length} table(s) at SitCheck',
+        customerName: _nameController.text.trim(),
+        customerPhone: _phoneController.text.trim(),
+      );
+
+      if (!mounted) return;
+
+      if (result.outcome == PaymentOutcome.notConfigured) {
+        // No gateway on this platform (razorpay_flutter is Android/iOS
+        // only, so Chrome and desktop land here). Book unpaid rather than
+        // dead-ending the flow - otherwise booking is impossible on web.
+        debugPrint('BookingSheet: payment skipped - ${result.message}');
+      } else if (!result.isSuccess) {
+        // A real decline or a dismissed sheet: do NOT create a booking.
+        setState(() => _isProcessing = false);
+        _showMessage(result.message ?? 'Payment was not completed.');
+        return;
+      } else {
+        paymentId = result.paymentId;
+        paymentStatus = 'paid';
+      }
+    }
 
     try {
       final bookingDateTime = DateTime(
@@ -111,6 +277,9 @@ class _BookingSheetState extends State<BookingSheet> {
             notes: _notesController.text.trim().isEmpty
                 ? null
                 : _notesController.text.trim(),
+            paymentId: paymentId,
+            paymentStatus: paymentStatus,
+            amountPaise: RazorpayConfig.bookingFeePaisePerTable,
           );
         } catch (e) {
           // If it's already reserved locally, we assume it's a sync retry and proceed
@@ -135,7 +304,18 @@ class _BookingSheetState extends State<BookingSheet> {
           .toList();
 
       // 3. Refresh restaurant data to reflect changes
-      await context.read<RestaurantController>().refreshRestaurant(widget.restaurantId);
+      await _restaurants.refreshRestaurant(widget.restaurantId);
+
+      // The refresh above is awaited, so the sheet may already be gone -
+      // setState() on a disposed State throws.
+      if (!mounted) return;
+
+      // Grab the labels before clearing the selection - the dialog needs
+      // "T1, T2", not the raw ids.
+      final bookedLabels = _tables
+          .where((t) => _selectedIds.contains(t.id))
+          .map((t) => t.label)
+          .toList();
 
       setState(() {
         _tables = updatedTables;
@@ -143,16 +323,30 @@ class _BookingSheetState extends State<BookingSheet> {
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Booking confirmed and saved successfully')),
+        // A dialog, not a SnackBar. The SnackBar was fired immediately
+        // before Navigator.pop() and was attached to the sheet being
+        // dismissed, so it vanished with it - the user paid and then saw
+        // nothing at all. showDialog uses the root navigator, so it
+        // survives the sheet closing underneath it.
+        await BookingConfirmationDialog.show(
+          context,
+          tableLabels: bookedLabels,
+          bookingDateTime: bookingDateTime,
+          guestName: _nameController.text.trim(),
+          paymentId: paymentId,
+          amountPaise: paymentId == null ? null : amountPaise,
         );
-        Navigator.of(context).pop({'tables': updatedTables});
+
+        if (mounted) {
+          Navigator.of(context).pop({'tables': updatedTables});
+        }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Booking failed: $e')),
-        );
+        final alreadyBooked = e is PostgrestException && e.code == '23505';
+        _showMessage(alreadyBooked
+            ? 'That table was just booked for this time. Please pick another.'
+            : 'Booking failed: $e');
       }
     } finally {
       if (mounted) {
@@ -168,9 +362,29 @@ class _BookingSheetState extends State<BookingSheet> {
       firstDate: DateTime.now(),
       lastDate: DateTime.now().add(const Duration(days: 30)),
     );
-    if (picked != null && mounted) {
-      setState(() => _selectedDate = picked);
+    if (picked == null || !mounted) return;
+
+    var booked = <String>{};
+    if (!DateUtils.isSameDay(picked, DateTime.now())) {
+      try {
+        booked =
+            await _bookingService.fetchBookedTables(widget.restaurantId, picked);
+      } catch (e) {
+        debugPrint('BookingSheet: could not load bookings for $picked: $e');
+        if (mounted) {
+          _showMessage('Could not check tables for that date. Please try again.');
+        }
+        return;
+      }
+      if (!mounted) return;
     }
+
+    setState(() {
+      _selectedDate = picked;
+      _bookedOnDate = booked;
+      _tables = _currentTables();
+      _selectedIds.clear();
+    });
   }
 
   Future<void> _pickTime() async {
@@ -264,7 +478,8 @@ class _BookingSheetState extends State<BookingSheet> {
                     onFieldSubmitted: (_) => FocusScope.of(context).nextFocus(),
                     decoration: const InputDecoration(labelText: 'Phone number *'),
                     validator: (value) {
-                      if (value == null || value.trim().length < 10) {
+                      final phone = (value ?? '').replaceAll(RegExp(r'[\s-]'), '');
+                      if (!RegExp(r'^\+?\d{10,15}$').hasMatch(phone)) {
                         return 'Enter a valid phone number';
                       }
                       return null;
@@ -420,7 +635,6 @@ class _BookingSheetState extends State<BookingSheet> {
                   _LegendSwatch(
                     color: AppColors.yellow,
                     label: 'Selected / Reserved',
-                    darkText: true,
                   ),
                   _LegendSwatch(color: AppColors.red, label: 'Occupied'),
                 ],
@@ -498,7 +712,7 @@ class _TableCell extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 4,
               offset: const Offset(0, 2),
             ),
@@ -518,7 +732,7 @@ class _TableCell extends StatelessWidget {
             Text(
               '${table.seats} seats',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: textColor.withOpacity(0.9),
+                    color: textColor.withValues(alpha: 0.9),
                   ),
             ),
           ],
@@ -532,12 +746,10 @@ class _LegendSwatch extends StatelessWidget {
   const _LegendSwatch({
     required this.color,
     required this.label,
-    this.darkText = false,
   });
 
   final Color color;
   final String label;
-  final bool darkText;
 
   @override
   Widget build(BuildContext context) {
@@ -556,7 +768,7 @@ class _LegendSwatch extends StatelessWidget {
         Text(
           label,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: darkText ? Colors.black87 : Colors.white,
+                color: Colors.black87,
               ),
         ),
       ],
@@ -646,7 +858,6 @@ class _StatusCounters extends StatelessWidget {
             label: 'Yellow',
             value: reserved,
             color: AppColors.yellow,
-            textColor: Colors.black87,
           ),
         ),
         const SizedBox(width: 12),
@@ -667,20 +878,18 @@ class _StatusBadge extends StatelessWidget {
     required this.label,
     required this.value,
     required this.color,
-    this.textColor = Colors.white,
   });
 
   final String label;
   final int value;
   final Color color;
-  final Color textColor;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -695,7 +904,7 @@ class _StatusBadge extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: textColor),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.black87),
           ),
         ],
       ),

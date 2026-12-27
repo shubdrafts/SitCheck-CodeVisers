@@ -7,7 +7,8 @@ class TableOverview extends StatefulWidget {
   const TableOverview({super.key, required this.tables, this.onChanged});
 
   final List<TableSlot> tables;
-  final ValueChanged<List<TableSlot>>? onChanged;
+  /// Called with the tapped table (as it was) and the status it should get.
+  final void Function(TableSlot table, TableStatus next)? onChanged;
 
   @override
   State<TableOverview> createState() => _TableOverviewState();
@@ -48,7 +49,7 @@ class _TableOverviewState extends State<TableOverview> {
     setState(() {
       _tables[index] = table.copyWith(status: next);
     });
-    widget.onChanged?.call(_tables);
+    widget.onChanged?.call(table, next);
   }
 
   Color _statusColor(TableStatus status) {

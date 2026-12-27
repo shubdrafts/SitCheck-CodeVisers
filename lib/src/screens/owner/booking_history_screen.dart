@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../controllers/restaurant_controller.dart';
 import '../../models/booking.dart';
 import '../../services/booking_service.dart';
 import '../../theme/app_theme.dart';
@@ -29,8 +31,13 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
     try {
       final bookings = await _bookingService.fetchBookingHistory(widget.restaurantId);
       if (!mounted) return;
+      final restaurant = context
+          .read<RestaurantController>()
+          .getByIdOrNull(widget.restaurantId);
       setState(() {
-        _bookings = bookings;
+        _bookings = bookings
+            .map((b) => b.copyWith(tableLabel: restaurant?.labelFor(b.tableLabel)))
+            .toList();
         _isLoading = false;
       });
     } catch (e) {

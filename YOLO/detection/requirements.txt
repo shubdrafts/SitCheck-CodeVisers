@@ -1,5 +1,10 @@
+# SitCheck detector dependencies.
+#
+# Note: the "supabase" client is deliberately NOT here any more. The
+# detector no longer talks to the database directly - it posts readings
+# to the Spring Boot backend, which holds the credentials. That keeps
+# database keys off every machine running a camera.
 ultralytics
 opencv-python
-supabase
-python-dotenv
 requests
+python-dotenv
