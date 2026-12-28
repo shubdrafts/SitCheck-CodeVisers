@@ -70,7 +70,6 @@ class _SplashScreenState extends State<SplashScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: Colors.white,
                 shape: BoxShape.circle,
@@ -82,10 +81,12 @@ class _SplashScreenState extends State<SplashScreen> {
                   ),
                 ],
               ),
-              child: const Icon(
-                Icons.restaurant_menu,
-                size: 64,
-                color: AppColors.primaryRed,
+              child: ClipOval(
+                child: Image.asset(
+                  'assets/logo.png',
+                  width: 128,
+                  height: 128,
+                ),
               ),
             ),
             const SizedBox(height: 32),

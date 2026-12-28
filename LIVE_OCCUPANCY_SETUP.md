@@ -116,7 +116,7 @@ flutter run -d <device-id>
 ```
 
 `adb reverse` must be re-run after each replug or reboot. It's what makes
-`http://localhost:3000` in `demo_screen.dart` reach your PC.
+`http://localhost:3000` on the phone reach your PC.
 
 ---
 
